@@ -78,31 +78,43 @@ do.grid <- function(df, tmpDir){
     MCR_PATH <- "/opt/mcr/v99"
 
     outLog <- tempfile(fileext = '.log')
+    errLog <- tempfile(fileext = '.err')
 
     p <- processx::process$new("/mcr/exe/run_pamsoft_grid.sh",
                                c(MCR_PATH,
                                  paste0("--param-file=", jsonFile[1])),
-                               stdout = outLog)
+                               stdout = outLog,
+                               stderr = errLog)
 
-    return(list(p = p, out = outLog))
+    return(list(p = p, out = outLog, err = errLog))
   })
-  
+
   # Wait for all processes to finish
   for (pObj in procList)
   {
     # Wait for 10 minutes then times out
     pObj$p$wait(timeout = 1000 * 60 * 10)
     exitCode <- pObj$p$get_exit_status()
-    
+
     if (exitCode != 0) {
       for (pObj2 in procList) {
         if (pObj2$p$is_alive()) {
           print(paste0('kill process -- ' ))
-          print(pObj$p)
+          print(pObj2$p)
           pObj2$p$kill()
         }
       }
-      stop(readChar(pObj$out, file.info(pObj$out)$size))
+      readLogFile <- function(path) {
+        if (is.null(path) || !file.exists(path)) return("")
+        size <- file.info(path)$size
+        if (is.na(size) || size <= 0) return("")
+        readChar(path, size)
+      }
+      stop(paste0(
+        "MCR subprocess exited with code ", exitCode, "\n",
+        "--- stdout ---\n", readLogFile(pObj$out),
+        "\n--- stderr ---\n", readLogFile(pObj$err)
+      ))
     }
   }
 
